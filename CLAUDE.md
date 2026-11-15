@@ -1,8 +1,7 @@
 # CLAUDE.md — Tudor Hall Management App
 
-This file gives you (Claude Code) the context for this project. Read it at the
-start of every session. When something here is ambiguous or seems wrong, ask
-before making large changes.
+This file gives you (Claude Code) the context for this project. When something
+here is ambiguous or seems wrong, ask before making large changes.
 
 ## What we're building
 
@@ -138,8 +137,8 @@ records, not user accounts. There is no student-facing login.
 
 **Metadata only — NOT access control.** Used to display "RA: Jane Doe" on a
 hallway so staff and the RD know who is responsible for it. Every staff member
-can access every hallway regardless of assignment. This table is optional; the
-app works without it if you'd rather cut it.
+can access every hallway regardless of assignment. The dashboard shows the
+covering RA from it, and the Roster tab uses it to send an RA to their hallway.
 
 ### hallways
 - `id` (uuid, pk)
@@ -389,8 +388,8 @@ Filing notifies the RD through the in-app bell.
 - `created_by` (uuid, fk → users) — RLS pins this to the caller
 - `created_at` (timestamptz)
 
-**Incident reports are STORED, not emailed** (this reverses the original
-email-only design: a failed send used to lose the report outright). They carry
+**Incident reports are stored in the app, not emailed** (see "The app sends no
+email, anywhere" below). They carry
 student-conduct narratives, so **SELECT is `is_rd()` only** — an RA can file
 one but cannot read any, through the UI, a direct URL, or the API. Append-only:
 no update/delete policy for any role, service_role included.
@@ -484,7 +483,8 @@ In-app only — no email. Staff scheduling data, never residents.
 
 Deliberately simple. There is **no hallway scoping of access.** Every staff
 member can see and act on every hallway, room, and resident in Tudor Hall. Role
-gates writes to the roster, nothing else.
+gates writes to the roster, plus the RD-only surfaces listed below (incident
+reports, the maintenance queue, RD-audience notifications, desk assignment).
 
 **Any authenticated staff (rd or ra) can:**
 - Read all hallways, rooms, people, and occupancies (and the current term).
@@ -506,8 +506,9 @@ edited or deleted — which keeps a clean audit trail.
 
 Implement as Postgres RLS policies keyed off the logged-in user's `role`. Do not
 rely on client-side checks alone. These policies should be short: authenticated
-staff can SELECT everything; only `rd` can INSERT/UPDATE/DELETE on the roster
-tables.
+staff can SELECT everything except `incident_reports`, `maintenance_requests`
+and `audience = 'rd'` notifications, which are `is_rd()` only; only `rd` can
+INSERT/UPDATE/DELETE on the roster tables.
 
 Possible v2 tightening (do not build now): restrict full detail (phone,
 emergency_contact) to the RD and the resident's own RA, exposing only name,
@@ -613,32 +614,18 @@ the tab bar.
    New stays always start `expected` — only `record_occupancy` moves status, and
    it holds the signature gate.
 
-## Suggested build order
+## Seeding
 
-Build in this order; each step should be usable before starting the next:
-
-1. Scaffold Next.js + Supabase; auth + login; navy/orange design tokens.
-2. Schema + RLS for users, hallways, hallway_assignments, rooms, and the
-   roster (originally one `residents` table; now `people` + `occupancies`).
-   Seed the 8 hallways and the 84 real rooms; real staff accounts via
-   `npm run seed:ras` or Admin → Staff (`npm run seed:staff` is fixture-only
-   and refuses to run elsewhere). (Dev originally used a fake fixture roster here;
-   it was retired in migration `20260728215914` — don't re-create it in the
-   main database.)
-3. TUDOR HALL dashboard → hallway view → room detail navigation.
-4. Presence toggle + bulk actions on the hallway view (the everyday feature).
-5. Move-in/move-out flow + occupancy_events + the `expected` no-show view.
-6. Inspections: template, create sheet, history, compare.
-7. Admin screens + room reassignment.
+The seed creates the 8 hallways and the 84 real rooms. Real staff accounts come
+from `npm run seed:ras` or Admin → Staff; `npm run seed:staff` is fixture-only
+and refuses to run elsewhere. The main database holds no fake roster (it was
+retired in migration `20260728215914`) — don't re-create it there.
 
 ## Explicitly out of scope for v1
 
 Do not build these yet: package logging, roommate agreements,
 named/configurable break periods with date ranges, damage cost calculation or
 billing, student self-service, and email/push delivery of notifications.
-(Photo attachments, incident reports, maintenance requests, and the full
-front-desk schedule — calendar, claiming, coverage requests, and the in-app
-notification feed — have since been built; see the data model above.)
 
 ## Working conventions
 
