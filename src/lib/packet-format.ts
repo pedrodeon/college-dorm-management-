@@ -1,5 +1,5 @@
 /*
- * How a check-in packet is ordered and named. Pure string work, kept apart
+ * How a hallway packet (check-ins or check-outs) is ordered and named. Pure string work, kept apart
  * from the packet builder so it carries no server-only imports and can be
  * tested directly.
  */
@@ -43,10 +43,30 @@ export type PackedRoom = {
 export function checkedInInRoomOrder(
   rooms: readonly PackedRoom[],
 ): { room: string; occupancyId: string }[] {
+  return staysInRoomOrder(rooms, "checked_in");
+}
+
+/**
+ * The same rule for the check-out packet: the current-term, non-archived
+ * stays that have finished (`checked_out`), in room order. Each completed
+ * stay has its own move-out record, so a resident who moved rooms inside
+ * this hallway and has since checked out of both appears under each room
+ * they left.
+ */
+export function checkedOutInRoomOrder(
+  rooms: readonly PackedRoom[],
+): { room: string; occupancyId: string }[] {
+  return staysInRoomOrder(rooms, "checked_out");
+}
+
+function staysInRoomOrder(
+  rooms: readonly PackedRoom[],
+  status: "checked_in" | "checked_out",
+): { room: string; occupancyId: string }[] {
   return rooms
     .flatMap((room) =>
       room.current_residents
-        .filter((r) => r.occupancy_status === "checked_in")
+        .filter((r) => r.occupancy_status === status)
         .map((r) => ({ room: room.room_number, occupancyId: r.id })),
     )
     .sort((a, b) => byRoomNumber(a.room, b.room));

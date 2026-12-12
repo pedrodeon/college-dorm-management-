@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 /**
- * "Download check-ins" — the hallway's move-in records as one PDF.
+ * "Download check-ins" / "Download check-outs" — the hallway's move-in or
+ * move-out records as one PDF.
  *
  * Two steps on purpose. First a cheap probe asking whether the hallway has
  * any completed check-ins (or whether the lookup failed — the route answers
@@ -16,14 +17,26 @@ import { useState } from "react";
  * 409 race (every record became unprintable between probe and download),
  * which cannot happen in normal use.
  */
-export function HallwayCheckinsButton({ hallwayId }: { hallwayId: string }) {
+const LABELS = {
+  checkins: { button: "Download check-ins", empty: "No completed check-ins in this hallway yet." },
+  checkouts: { button: "Download check-outs", empty: "No completed check-outs in this hallway yet." },
+} as const;
+
+export function HallwayCheckinsButton({
+  hallwayId,
+  kind = "checkins",
+}: {
+  hallwayId: string;
+  kind?: "checkins" | "checkouts";
+}) {
+  const labels = LABELS[kind];
   const [state, setState] = useState<"idle" | "working">("idle");
   const [message, setMessage] = useState<string | null>(null);
 
   async function download() {
     setMessage(null);
     setState("working");
-    const url = `/api/hallways/${hallwayId}/checkins/pdf`;
+    const url = `/api/hallways/${hallwayId}/${kind}/pdf`;
     try {
       const probe = await fetch(`${url}?probe=1`, { cache: "no-store" });
       if (!probe.ok) {
@@ -32,7 +45,7 @@ export function HallwayCheckinsButton({ hallwayId }: { hallwayId: string }) {
       }
       const { count } = (await probe.json()) as { count: number };
       if (count === 0) {
-        setMessage("No completed check-ins in this hallway yet.");
+        setMessage(labels.empty);
         return;
       }
 
@@ -63,7 +76,7 @@ export function HallwayCheckinsButton({ hallwayId }: { hallwayId: string }) {
             strokeLinejoin="round"
           />
         </svg>
-        {state === "working" ? "Preparing…" : "Download check-ins"}
+        {state === "working" ? "Preparing…" : labels.button}
       </button>
       {message && (
         <p role="status" className="text-[11px] text-white/60">

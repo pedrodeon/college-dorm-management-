@@ -14,8 +14,15 @@ import type {
   PdfPhoto,
   PdfSignature,
 } from "@/lib/inspection-pdf";
-import { checkedInInRoomOrder } from "@/lib/packet-format";
-import { gateProgress, type GateInspection } from "@/lib/occupancy-gate";
+import {
+  checkedInInRoomOrder,
+  checkedOutInRoomOrder,
+} from "@/lib/packet-format";
+import {
+  gateProgress,
+  type GateInspection,
+  type OccupancyFlow,
+} from "@/lib/occupancy-gate";
 
 /*
  * Turning stored records into printable ones.
@@ -122,12 +129,14 @@ export async function toPdfData(
   };
 }
 
-export type HallwayCheckins =
+export type HallwayPacket =
   | {
       kind: "found";
       hallwayName: string;
-      /** Ordered by room number. One per stay that is `checked_in` right now
-          and has a complete, signed move-in. */
+      /** Ordered by room number. Check-ins: one per stay that is
+          `checked_in` right now with a complete, signed move-in. Check-outs:
+          one per current-term stay that is `checked_out` with a complete
+          move-out (RA signature + resident signature or waiver). */
       inspectionIds: string[];
     }
   /** No such hallway (or none the caller may see). */
@@ -166,7 +175,29 @@ export type HallwayCheckins =
 export async function collectHallwayCheckins(
   supabase: SupabaseClient,
   hallwayId: string,
-): Promise<HallwayCheckins> {
+): Promise<HallwayPacket> {
+  return collectHallwayPacket(supabase, hallwayId, "move_in");
+}
+
+/**
+ * Which move-out records belong in a hallway's check-out packet: the
+ * current-term, non-archived stays that are `checked_out`, each with the
+ * move-out the gate would pick (fully signed — the resident half may be a
+ * waiver — then newest). Unlike the check-in packet this describes who has
+ * LEFT, so it is the end-of-term damage record for the hallway.
+ */
+export async function collectHallwayCheckouts(
+  supabase: SupabaseClient,
+  hallwayId: string,
+): Promise<HallwayPacket> {
+  return collectHallwayPacket(supabase, hallwayId, "move_out");
+}
+
+async function collectHallwayPacket(
+  supabase: SupabaseClient,
+  hallwayId: string,
+  flow: OccupancyFlow,
+): Promise<HallwayPacket> {
   const { data: hallway, error: hallwayError } = await supabase
     .from("hallways")
     .select("id, name")
@@ -187,9 +218,12 @@ export async function collectHallwayCheckins(
     >();
   if (roomsError) return { kind: "error" };
 
-  const checkedIn = checkedInInRoomOrder(rooms ?? []);
+  const stays =
+    flow === "move_in"
+      ? checkedInInRoomOrder(rooms ?? [])
+      : checkedOutInRoomOrder(rooms ?? []);
 
-  if (checkedIn.length === 0) {
+  if (stays.length === 0) {
     return { kind: "found", hallwayName: hallway.name, inspectionIds: [] };
   }
 
@@ -199,10 +233,10 @@ export async function collectHallwayCheckins(
       `id, occupancy_id, type, timestamp,
        inspection_signatures ( role ), inspection_signature_waivers ( id )`,
     )
-    .eq("type", "move_in")
+    .eq("type", flow)
     .in(
       "occupancy_id",
-      checkedIn.map((c) => c.occupancyId),
+      stays.map((c) => c.occupancyId),
     )
     .overrideTypes<(GateInspection & { occupancy_id: string })[]>();
   if (inspectionsError) return { kind: "error" };
@@ -214,8 +248,8 @@ export async function collectHallwayCheckins(
     byStay.set(i.occupancy_id, list);
   }
 
-  const inspectionIds = checkedIn
-    .map((c) => gateProgress(byStay.get(c.occupancyId) ?? [], "move_in"))
+  const inspectionIds = stays
+    .map((c) => gateProgress(byStay.get(c.occupancyId) ?? [], flow))
     .filter((p): p is NonNullable<typeof p> => p !== null && p.signatures === 2)
     .map((p) => p.inspectionId);
 

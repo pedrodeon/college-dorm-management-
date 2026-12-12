@@ -19,6 +19,7 @@ import {
 import {
   byRoomNumber,
   checkedInInRoomOrder,
+  checkedOutInRoomOrder,
   slugify,
 } from "../src/lib/packet-format.ts";
 import {
@@ -350,6 +351,39 @@ describe("who belongs in a packet", () => {
   test("an empty hallway yields nothing", () => {
     assert.deepEqual(checkedInInRoomOrder([]), []);
     assert.deepEqual(checkedInInRoomOrder([room("101")]), []);
+  });
+});
+
+describe("who belongs in a check-out packet", () => {
+  // The check-out packet is the record of who has LEFT: `checked_out` stays
+  // only. Same plain rows, no database.
+  const room = (room_number, ...residents) => ({ room_number, current_residents: residents });
+  const stay = (id, occupancy_status) => ({ id, occupancy_status });
+
+  test("only checked-out stays are included, in room order", () => {
+    const found = checkedOutInRoomOrder([
+      room("205", stay("b", "checked_out"), stay("x", "checked_in")),
+      room("101", stay("a", "checked_out"), stay("y", "expected")),
+    ]);
+    assert.deepEqual(found, [
+      { room: "101", occupancyId: "a" },
+      { room: "205", occupancyId: "b" },
+    ]);
+  });
+
+  test("someone who moved rooms and then left appears under each room they left", () => {
+    const found = checkedOutInRoomOrder([
+      room("108", stay("second-stay", "checked_out")),
+      room("101", stay("first-stay", "checked_out")),
+    ]);
+    assert.deepEqual(found, [
+      { room: "101", occupancyId: "first-stay" },
+      { room: "108", occupancyId: "second-stay" },
+    ]);
+  });
+
+  test("a hallway with nobody checked out yields nothing", () => {
+    assert.deepEqual(checkedOutInRoomOrder([room("101", stay("here", "checked_in"))]), []);
   });
 });
 
