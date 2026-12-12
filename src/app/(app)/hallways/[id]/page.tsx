@@ -80,7 +80,10 @@ export default async function HallwayPage({
       </p>
       <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
         <PageTitle>{hallway.name}</PageTitle>
-        <HallwayCheckinsButton hallwayId={hallway.id} />
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <HallwayCheckinsButton hallwayId={hallway.id} kind="checkouts" />
+          <HallwayCheckinsButton hallwayId={hallway.id} kind="checkins" />
+        </div>
       </div>
       {coveredBy.length > 0 && (
         <div className="mt-2 flex items-center gap-2">
